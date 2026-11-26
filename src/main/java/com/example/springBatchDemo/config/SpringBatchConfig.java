@@ -6,6 +6,7 @@ import org.springframework.batch.core.configuration.annotation.EnableBatchProces
 import org.springframework.batch.core.configuration.annotation.EnableJdbcJobRepository;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.boot.ApplicationRunner;
 
 import org.springframework.batch.core.repository.JobRepository;
@@ -23,6 +24,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
+
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 
@@ -39,19 +42,21 @@ public class SpringBatchConfig {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    Logger logger = Logger.getLogger(String.valueOf(SpringBatchConfig.class));
+
 
     @Bean
     public FlatFileItemReader<Customer> reader(){
-        FlatFileItemReader<Customer> itemReader = new FlatFileItemReader<>(new FileSystemResource("src/main/resources/static/customers.csv"), lineMapper());
+        FlatFileItemReader<Customer> itemReader = new FlatFileItemReader<>(new FileSystemResource("src/main/resources/customer/import/incoming/data/customers.csv"), lineMapper());
         itemReader.setName("Customer Reader");
         itemReader.setLinesToSkip(1);
-        Logger.getLogger("inside read method- CustomerReader");
+        logger.log(Level.INFO,"inside read method- CustomerReader");
         return itemReader;
     }
 
     private DefaultLineMapper<Customer> lineMapper() {
         DefaultLineMapper<Customer> lineMapper = new DefaultLineMapper<>();
-        Logger.getLogger("inside lineMapper");
+        logger.log(Level.INFO,"inside lineMapper");
 
         DelimitedLineTokenizer lineTokenizer = new DelimitedLineTokenizer();
         lineTokenizer.setDelimiter(",");
@@ -68,21 +73,21 @@ public class SpringBatchConfig {
 
     @Bean
     public ItemProcessor<Customer,Customer> itemProcessor(){
-        Logger.getLogger("inside itemProcessor");
+        logger.log(Level.INFO,"inside itemProcessor");
         return new CustomerItemProcessor();
     }
 
     @Bean
     public RepositoryItemWriter<Customer> repositoryItemWriter(){
         RepositoryItemWriter<Customer> repositoryItemWriter = new RepositoryItemWriter<>(customerRepository);
-        Logger.getLogger("inside repositoryItemWriter");
+        logger.log(Level.INFO,"inside repositoryItemWriter");
         repositoryItemWriter.setMethodName("save");
         return repositoryItemWriter;
     }
 
     @Bean
     public Step csvDataLoad(){
-        Logger.getLogger("inside csvDataLoad");
+        logger.log(Level.INFO,"inside csvDataLoad");
 
         return new StepBuilder("csv-upload-step", jobRepository)
                 .<Customer, Customer>chunk(10)
@@ -94,19 +99,53 @@ public class SpringBatchConfig {
     }
 
     @Bean
+    public Step deleteFileFromIncoming() {
+        logger.log(Level.INFO,"inside deleteFileFromIncoming");
+        return new StepBuilder("delete-incoming-file",jobRepository)
+                .tasklet(deleteTasklet())
+                .build();
+    }
+
+    @Bean
+    public Step copyFileToArchive(){
+        logger.log(Level.INFO,"inside copyFileToArchive");
+        return new StepBuilder("copy-to-archive", jobRepository)
+                .tasklet(copyTaskLet())
+                .build();
+    }
+
+    private Tasklet deleteTasklet() {
+        FileDeletingTasklet tasklet = new FileDeletingTasklet();
+        tasklet.setDirectoryResource(new FileSystemResource("src/main/resources/customer/import/incoming/data"));
+        return tasklet;
+    }
+
+    private  Tasklet copyTaskLet()
+    {
+        FileCopyingTasklet tasklet = new FileCopyingTasklet();
+        tasklet.setSourceDirectoryResource(new FileSystemResource("src/main/resources/customer/import/incoming/data/"));
+        tasklet.setTargetDirectoryResource(new FileSystemResource("src/main/resources/customer/import/archive/"));
+        return tasklet;
+    }
+
+    @Bean
     public SimpleAsyncTaskExecutor taskExecutor() {
         SimpleAsyncTaskExecutor asyncTaskExecutor = new SimpleAsyncTaskExecutor();
-        asyncTaskExecutor.setConcurrencyLimit(10);
+        asyncTaskExecutor.setConcurrencyLimit(2);
         return asyncTaskExecutor;
     }
 
 
     @Bean
     public Job runJob(){
-        Logger.getLogger("inside runJob");
-
+        logger.log(Level.INFO,"inside runJob");
+        
         return new JobBuilder("Customer-data-load", jobRepository)
-                .flow(csvDataLoad()).end().build();
+                .flow(csvDataLoad())
+                .next(copyFileToArchive())
+                .next(deleteFileFromIncoming())
+                .end()
+                .build();
 
     }
 
@@ -114,10 +153,10 @@ public class SpringBatchConfig {
     ApplicationRunner checkJobRepository(JobRepository jobRepository) {
 
         return args -> {
-            System.out.println("Repository proxy: "
+            logger.log(Level.INFO,"Repository proxy: "
                     + jobRepository.getClass().getName());
 
-            System.out.println("Target class: "
+            logger.log(Level.INFO,"Target class: "
                     + org.springframework.aop.support.AopUtils
                     .getTargetClass(jobRepository).getName());
         };
