@@ -1,0 +1,98 @@
+
+<?xml version="1.0" encoding="UTF-8"?>
+
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:batch="http://www.springframework.org/schema/batch"
+       xsi:schemaLocation="
+           http://www.springframework.org/schema/beans
+           https://www.springframework.org/schema/beans/spring-beans.xsd
+           http://www.springframework.org/schema/batch
+           https://www.springframework.org/schema/batch/spring-batch.xsd">
+
+    <!-- 1. JDBC Job Repository -->
+    <batch:job-repository
+            id="jobRepository"
+            data-source="dataSource"
+            transaction-manager="transactionManager"/>
+
+    <!-- 2. CSV Resource -->
+    <bean id="csvResource"
+          class="org.springframework.core.io.FileSystemResource">
+        <constructor-arg value="src/main/resources/static/customers.csv"/>
+    </bean>
+
+    <!-- 3. CSV Line Tokenizer -->
+    <bean id="lineTokenizer"
+          class="org.springframework.batch.infrastructure.item.file.transform.DelimitedLineTokenizer">
+        <property name="delimiter" value=","/>
+        <property name="strict" value="false"/>
+        <property name="names">
+            <list>
+                <value>id</value>
+                <value>firstName</value>
+                <value>lastName</value>
+                <value>email</value>
+                <value>gender</value>
+                <value>contactNo</value>
+                <value>country</value>
+                <value>dob</value>
+            </list>
+        </property>
+    </bean>
+
+    <!-- 4. Field Set Mapper -->
+    <bean id="fieldSetMapper"
+          class="org.springframework.batch.infrastructure.item.file.mapping.BeanWrapperFieldSetMapper">
+        <property name="targetType"
+                  value="com.example.springBatchDemo.entity.Customer"/>
+    </bean>
+
+    <!-- 5. Line Mapper -->
+    <bean id="lineMapper"
+          class="org.springframework.batch.infrastructure.item.file.mapping.DefaultLineMapper">
+        <property name="lineTokenizer" ref="lineTokenizer"/>
+        <property name="fieldSetMapper" ref="fieldSetMapper"/>
+    </bean>
+
+    <!-- 6. CSV Item Reader -->
+    <bean id="reader"
+          class="org.springframework.batch.infrastructure.item.file.FlatFileItemReader">
+        <constructor-arg ref="csvResource"/>
+        <constructor-arg ref="lineMapper"/>
+        <property name="name" value="Customer Reader"/>
+        <property name="linesToSkip" value="1"/>
+    </bean>
+
+    <!-- 7. Item Processor -->
+    <bean id=" "
+          class="com.example.springBatchDemo.config.CustomerItemProcessor"/>
+
+    <!-- 8. Repository Item Writer -->
+    <bean id="repositoryItemWriter"
+          class="org.springframework.batch.infrastructure.item.data.RepositoryItemWriter">
+        <constructor-arg ref="customerRepository"/>
+        <property name="methodName" value="save"/>
+    </bean>
+
+    <!-- 9. Job Definition -->
+    <batch:job id="Customer-data-load"
+               job-repository="jobRepository">
+
+        <batch:step id="csv-upload-step">
+
+            <batch:tasklet transaction-manager="transactionManager">
+
+                <batch:chunk
+                        reader="reader"
+                        processor="itemProcessor"
+                        writer="repositoryItemWriter"
+                        commit-interval="10"/>
+
+            </batch:tasklet>
+
+        </batch:step>
+
+    </batch:job>
+
+</beans>
